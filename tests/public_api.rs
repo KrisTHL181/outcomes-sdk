@@ -29,6 +29,7 @@ fn client_builder_surface_is_reachable() {
         .accept_language("en-US")
         .timeout_secs(20)
         .debug(true)
+        .user_agent("my-app/2.0")
         .build();
 
     // A mode-only builder path.
@@ -119,6 +120,7 @@ fn websocket_surface_is_reachable() {
     let _ws = OutcomesWsClient::builder()
         .host(okx_outcomes_sdk::ws::endpoints::EU_WS_HOST)
         .debug(true)
+        .user_agent("my-app/2.0")
         .build();
     // Bearer-token WS auth (sent as the Authorization header on the handshake).
     let _ws_bearer = OutcomesWsClient::builder().bearer_token("token").build();

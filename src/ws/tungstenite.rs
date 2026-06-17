@@ -80,6 +80,9 @@ struct SharedState {
     /// the REST client) — no HMAC `login` frame is sent. Re-applied on every
     /// reconnect since it's part of the handshake.
     bearer_token: Option<String>,
+    /// Resolved `User-Agent` sent on the WS handshake. Defaults to
+    /// `OKX_OUTCOMES_SDK_<version>`; overridable via the builder.
+    user_agent: String,
     /// Oneshot sender to signal login result to the `login()` caller.
     /// Set before sending login, consumed by the reader when it sees a login response.
     #[allow(clippy::type_complexity)]
@@ -106,6 +109,7 @@ pub struct OutcomesWsClientBuilder {
     host: Option<String>,
     bearer_token: Option<String>,
     debug: bool,
+    user_agent: Option<String>,
 }
 
 impl OutcomesWsClientBuilder {
@@ -131,6 +135,13 @@ impl OutcomesWsClientBuilder {
         self
     }
 
+    /// Override the `User-Agent` header sent on the WS handshake. Defaults to
+    /// `OKX_OUTCOMES_SDK_<version>` (e.g. `OKX_OUTCOMES_SDK_1.0.1`).
+    pub fn user_agent(mut self, user_agent: impl Into<String>) -> Self {
+        self.user_agent = Some(user_agent.into());
+        self
+    }
+
     /// Build the configured [`OutcomesWsClient`].
     pub fn build(self) -> OutcomesWsClient {
         OutcomesWsClient {
@@ -138,6 +149,7 @@ impl OutcomesWsClientBuilder {
                 host: self.host.unwrap_or_else(|| DEFAULT_WS_HOST.to_string()),
                 debug: self.debug,
                 bearer_token: self.bearer_token,
+                user_agent: crate::client::resolve_user_agent(self.user_agent),
                 path: Mutex::new(String::new()),
                 sender: Arc::new(Mutex::new(None)),
                 on_data: Arc::new(std::sync::Mutex::new(None)),
@@ -228,6 +240,20 @@ fn do_connect(ss: Arc<SharedState>) -> BoxFutureSend<ConnectResult> {
                 tokio_tungstenite::tungstenite::http::header::AUTHORIZATION,
                 value,
             );
+        }
+
+        // `User-Agent` on the handshake (mirrors the REST client). A malformed
+        // custom value falls back to a static default rather than failing the
+        // connection.
+        let ua = tokio_tungstenite::tungstenite::http::HeaderValue::from_str(&ss.user_agent)
+            .unwrap_or_else(|_| {
+                tokio_tungstenite::tungstenite::http::HeaderValue::from_static("OKX_OUTCOMES_SDK")
+            });
+        request
+            .headers_mut()
+            .insert(tokio_tungstenite::tungstenite::http::header::USER_AGENT, ua);
+        if debug {
+            ws_debug!("user-agent: {}", ss.user_agent);
         }
 
         let (ws_stream, _) = tokio_tungstenite::connect_async(request)
