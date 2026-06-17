@@ -10,6 +10,19 @@ use sha2::Sha256;
 
 const DEFAULT_BASE_URL: &str = "https://www.okx.com";
 
+/// Default `User-Agent` sent on every SDK-built HTTP request, in the form
+/// `OKX_OUTCOMES_SDK_<version>` (e.g. `OKX_OUTCOMES_SDK_1.0.1`). The version is
+/// taken from the crate at compile time, so it tracks `Cargo.toml`.
+pub(crate) fn default_user_agent() -> String {
+    format!("OKX_OUTCOMES_SDK_{}", env!("CARGO_PKG_VERSION"))
+}
+
+/// Resolve the effective `User-Agent`: a caller-supplied value overrides the
+/// default; otherwise [`default_user_agent`] is used.
+pub(crate) fn resolve_user_agent(custom: Option<String>) -> String {
+    custom.unwrap_or_else(default_user_agent)
+}
+
 /// Auth headers whose values are credentials and must never be printed, even in
 /// debug builds with debug logging enabled. Defense-in-depth on top of the
 /// debug-build gate: a captured debug log (CI artifact, shared screen, pasted
@@ -109,6 +122,11 @@ pub struct OutcomesSdkClient {
     /// Whether to log requests/responses to stderr. Configured via the builder
     /// (`debug(true)`); honored only in debug builds (see request helpers).
     pub(crate) debug: bool,
+    /// Resolved `User-Agent` sent on every request, for debug logging. `Some`
+    /// for SDK-built clients (reqwest applies it at send time, so it isn't in
+    /// the per-request header snapshot); `None` when a caller-supplied
+    /// `http_client` is used, since the SDK doesn't control that client's UA.
+    pub(crate) user_agent: Option<String>,
     /// Headers attached to every request via [`attach_auth`] (mode +
     /// language). Stored once at construction so debug logging can surface them
     /// in the per-request log alongside `OK-ACCESS-*`, rather than having them
@@ -133,6 +151,7 @@ impl std::fmt::Debug for OutcomesSdkClient {
                 &self.bearer_token.as_ref().map(|_| "<redacted>"),
             )
             .field("debug", &self.debug)
+            .field("user_agent", &self.user_agent)
             .field("extra_headers", &self.extra_headers)
             .finish_non_exhaustive()
     }
@@ -167,6 +186,7 @@ pub struct OutcomesSdkClientBuilder {
     accept_language: Option<String>,
     timeout_secs: Option<u64>,
     debug: bool,
+    user_agent: Option<String>,
     http_client: Option<reqwest::Client>,
 }
 
@@ -219,6 +239,19 @@ impl OutcomesSdkClientBuilder {
         self
     }
 
+    /// Override the `User-Agent` header sent on every request. Defaults to
+    /// `OKX_OUTCOMES_SDK_<version>` (e.g. `OKX_OUTCOMES_SDK_1.0.1`).
+    ///
+    /// Ignored when a custom client is supplied via [`http_client`](Self::http_client),
+    /// which is used exactly as given.
+    pub fn user_agent(mut self, user_agent: impl Into<String>) -> Self {
+        self.user_agent = Some(user_agent.into());
+        self
+    }
+
+    /// Supply a pre-built `reqwest::Client`. Used exactly as given — the
+    /// builder's `timeout_secs` and `user_agent` settings do **not** apply to
+    /// it, and the SDK's redirect-disabling is your responsibility.
     pub fn http_client(mut self, client: reqwest::Client) -> Self {
         self.http_client = Some(client);
         self
@@ -270,13 +303,31 @@ impl OutcomesSdkClientBuilder {
         // Disable redirect following so the `OK-ACCESS-*` headers can never be
         // replayed to a redirect target (reqwest does not strip custom headers
         // across hosts). TLS certificate verification is always on.
-        let http = match self.http_client {
-            Some(c) => c,
-            None => reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(timeout_secs))
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .unwrap_or_else(|_| reqwest::Client::new()),
+        // For an SDK-built client, set the `User-Agent` and track the resolved
+        // value (so debug logging can surface it — reqwest applies client-level
+        // headers at send time, not in the per-request snapshot). A caller-
+        // supplied `http_client` is used as-is, and its UA is not tracked.
+        let (http, user_agent) = match self.http_client {
+            Some(c) => (c, None),
+            None => {
+                // Pre-validate into a `HeaderValue` (falling back to the always-
+                // valid default) so a bad custom value can't make `build()` fail
+                // and drop us to a client lacking the redirect protection.
+                let ua_header =
+                    reqwest::header::HeaderValue::from_str(&resolve_user_agent(self.user_agent))
+                        .unwrap_or_else(|_| {
+                            reqwest::header::HeaderValue::from_static("OKX_OUTCOMES_SDK")
+                        });
+                // Track exactly what will be sent (the header value, post-fallback).
+                let sent = ua_header.to_str().unwrap_or("OKX_OUTCOMES_SDK").to_string();
+                let client = reqwest::Client::builder()
+                    .timeout(std::time::Duration::from_secs(timeout_secs))
+                    .redirect(reqwest::redirect::Policy::none())
+                    .user_agent(ua_header)
+                    .build()
+                    .unwrap_or_else(|_| reqwest::Client::new());
+                (client, Some(sent))
+            }
         };
 
         OutcomesSdkClient {
@@ -285,6 +336,7 @@ impl OutcomesSdkClientBuilder {
             credentials: self.credentials,
             bearer_token: self.bearer_token,
             debug: self.debug,
+            user_agent,
             extra_headers,
         }
     }
@@ -512,6 +564,11 @@ impl OutcomesSdkClient {
                     redact_header_value(k.as_str(), v.to_str().unwrap_or("?"))
                 );
             }
+            // reqwest attaches the client-level User-Agent at send time, so it
+            // isn't in `request.headers()` above — log it explicitly.
+            if let Some(ua) = &self.user_agent {
+                eprintln!(">>> user-agent: {ua}");
+            }
         }
 
         let response = self.http.execute(request).await?;
@@ -563,6 +620,9 @@ impl OutcomesSdkClient {
                     k,
                     redact_header_value(k.as_str(), v.to_str().unwrap_or("?"))
                 );
+            }
+            if let Some(ua) = &self.user_agent {
+                eprintln!(">>> user-agent: {ua}");
             }
             eprintln!(">>> body: {body_str}");
         }
@@ -741,6 +801,73 @@ mod tests {
         assert!(req.headers().get("OK-ACCESS-PASSPHRASE").is_none());
         assert!(req.headers().get("OK-ACCESS-TIMESTAMP").is_none());
         assert!(req.headers().get(reqwest::header::AUTHORIZATION).is_none());
+    }
+
+    #[test]
+    fn default_user_agent_matches_okx_outcomes_sdk_format() {
+        let ua = default_user_agent();
+        assert_eq!(
+            ua,
+            format!("OKX_OUTCOMES_SDK_{}", env!("CARGO_PKG_VERSION"))
+        );
+        assert!(ua.starts_with("OKX_OUTCOMES_SDK_"));
+        // Must be a valid HTTP header value.
+        assert!(reqwest::header::HeaderValue::from_str(&ua).is_ok());
+    }
+
+    #[test]
+    fn build_tracks_user_agent_for_sdk_clients_only() {
+        // SDK-built client: tracks the resolved UA (so debug logging can print it).
+        let c = OutcomesSdkClient::builder()
+            .credentials(sample_credentials())
+            .build();
+        assert_eq!(c.user_agent.as_deref(), Some(default_user_agent().as_str()));
+
+        let c = OutcomesSdkClient::builder()
+            .credentials(sample_credentials())
+            .user_agent("my-app/2.0")
+            .build();
+        assert_eq!(c.user_agent.as_deref(), Some("my-app/2.0"));
+
+        // Caller-supplied client: UA is not tracked (we don't control it).
+        let c = OutcomesSdkClient::builder()
+            .http_client(reqwest::Client::new())
+            .build();
+        assert_eq!(c.user_agent, None);
+    }
+
+    #[test]
+    fn custom_user_agent_overrides_the_default() {
+        // A caller-supplied UA wins; the default is only used when none is set.
+        assert_eq!(
+            resolve_user_agent(Some("my-app/2.0".to_string())),
+            "my-app/2.0"
+        );
+        assert_eq!(resolve_user_agent(None), default_user_agent());
+    }
+
+    #[test]
+    fn authenticated_client_still_signs_public_reads() {
+        // Backward-compat: an authenticated client must still sign event/market
+        // reads. The public-read path (http_get_public) calls attach_auth
+        // whenever is_authenticated(), so a credentials client attaches the
+        // OK-ACCESS-* headers exactly as before.
+        let client = OutcomesSdkClient::with_credentials(sample_credentials());
+        assert!(client.is_authenticated());
+
+        let builder = client
+            .http
+            .get("https://www.okx.com/api/v5/predictions/events");
+        let req = client
+            .attach_auth(builder, "GET", "/api/v5/predictions/events", "")
+            .expect("authenticated client signs")
+            .build()
+            .expect("request builds");
+
+        assert!(req.headers().get("OK-ACCESS-KEY").is_some());
+        assert!(req.headers().get("OK-ACCESS-SIGN").is_some());
+        assert!(req.headers().get("OK-ACCESS-TIMESTAMP").is_some());
+        assert!(req.headers().get("OK-ACCESS-PASSPHRASE").is_some());
     }
 
     #[test]
