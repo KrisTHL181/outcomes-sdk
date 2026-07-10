@@ -57,3 +57,58 @@ pub struct TradeRecord {
 
 /// Response from `GET /api/v5/predictions/trades`.
 pub type TradesResponse = crate::models::common::PagedListResponse<TradeRecord>;
+
+/// Request body for `POST /api/v5/predictions/markets/activities`.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketActivitiesRequest<'a> {
+    pub market_id: &'a str,
+    pub page_size: i32,
+}
+
+/// A single public trade from `POST /api/v5/predictions/markets/activities`.
+///
+/// Covers every token of the market (YES and NO); filter on `token_id` when a
+/// single instrument's tape is wanted.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketActivity {
+    /// Trade timestamp (Unix ms), as a string.
+    pub final_time: String,
+    /// `0` = buy, `1` = sell (taker direction).
+    pub market_activity_type: i32,
+    pub market_id: String,
+    #[serde(default)]
+    pub odds_type: String,
+    /// Outcome title, e.g. the team name.
+    #[serde(default)]
+    pub title: String,
+    /// Token (instrument) id, e.g. `"101937000"`.
+    pub token_id: String,
+    #[serde(default)]
+    pub token_index: i32,
+    pub trade_price: String,
+    /// Number of tokens traded. The backend emits this as a JSON number.
+    pub trade_size: f64,
+    #[serde(default)]
+    pub trade_value: String,
+}
+
+impl MarketActivity {
+    /// Taker direction as the WS-style lowercase string (`"buy"` / `"sell"`).
+    pub fn side(&self) -> &'static str {
+        if self.market_activity_type == 0 {
+            "buy"
+        } else {
+            "sell"
+        }
+    }
+}
+
+/// Response from `POST /api/v5/predictions/markets/activities`. The `data`
+/// envelope holds an object wrapping the list, not a bare array.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+pub struct MarketActivitiesData {
+    #[serde(default)]
+    pub activities: Vec<MarketActivity>,
+}

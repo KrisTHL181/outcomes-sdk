@@ -183,6 +183,10 @@ pub struct SportsTeam {
 pub struct GameData {
     /// `"upcoming"` / `"live"` / `"final"`.
     pub game_status: String,
+    /// Scheduled kick-off timestamp (ms, as string). Empty on `props`
+    /// events, whose `gameData` is a placeholder stub.
+    #[serde(default)]
+    pub game_start_time: String,
     /// Home team score; `None` before the game starts.
     pub score_home: Option<i32>,
     /// Away team score; `None` before the game starts.

@@ -29,6 +29,9 @@ pub const POSITIONS: &str = "/api/v5/predictions/positions";
 
 // ── Trades ───────────────────────────────────────────────────────────────────
 pub const TRADES: &str = "/api/v5/predictions/trades";
+/// `POST /api/v5/predictions/markets/activities` — recent public trades for a
+/// market. Public endpoint despite being a POST.
+pub const MARKET_ACTIVITIES: &str = "/api/v5/predictions/markets/activities";
 
 // ── Market Data ──────────────────────────────────────────────────────────────
 // The OKX market-data API lives under a different path prefix (`/api/v5/market/*`)
