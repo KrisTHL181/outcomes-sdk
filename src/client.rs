@@ -595,6 +595,27 @@ impl OutcomesSdkClient {
         path: &str,
         body: &impl Serialize,
     ) -> Result<T, SdkError> {
+        self.http_post_inner(path, body, true).await
+    }
+
+    /// POST a public endpoint (market activities) that does not require auth.
+    /// Mirrors [`http_get_public`](Self::http_get_public): an authenticated
+    /// client still signs the request (harmless), an unauthenticated one just
+    /// sends the shared extra headers.
+    pub(crate) async fn http_post_public<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &impl Serialize,
+    ) -> Result<T, SdkError> {
+        self.http_post_inner(path, body, false).await
+    }
+
+    async fn http_post_inner<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &impl Serialize,
+        require_auth: bool,
+    ) -> Result<T, SdkError> {
         let url = format!("{}{}", self.base_url, path);
         let body_str = serde_json::to_string(body).unwrap_or_default();
 
@@ -605,7 +626,11 @@ impl OutcomesSdkClient {
         let debug = cfg!(debug_assertions) && self.debug;
 
         let builder = self.http.post(&url);
-        let builder = self.attach_auth(builder, "POST", path, &body_str)?;
+        let builder = if require_auth || self.is_authenticated() {
+            self.attach_auth(builder, "POST", path, &body_str)?
+        } else {
+            self.attach_extra_headers(builder)
+        };
         let builder = builder
             .header("Content-Type", "application/json")
             .body(body_str.clone());

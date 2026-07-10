@@ -47,6 +47,35 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // --- Public POST: recent trades for the first market --------------------
+    if let Some(market_id) = page
+        .events
+        .iter()
+        .flat_map(|e| e.markets.iter())
+        .map(|m| m.market_id.clone())
+        .next()
+    {
+        match client.get_market_activities(&market_id, 50).await {
+            Ok(acts) => {
+                println!(
+                    "✓ get_market_activities({market_id}) → {} trade(s)",
+                    acts.len()
+                );
+                for act in acts.iter().take(3) {
+                    println!(
+                        "  - {} {} {} @ {} (token {})",
+                        act.final_time,
+                        act.side(),
+                        act.trade_size,
+                        act.trade_price,
+                        act.token_id
+                    );
+                }
+            }
+            Err(e) => println!("• get_market_activities({market_id}) error: {e}"),
+        }
+    }
+
     // --- Private read must be rejected without credentials ------------------
     match client.get_balance().await {
         Err(SdkError::NotAuthenticated { .. }) => {
