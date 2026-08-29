@@ -336,7 +336,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     ws.set_on_data(Arc::new(|msg: &WsMessage| match msg {
         WsMessage::Prices(ticks)          => println!("{} price ticks", ticks.len()),
-        WsMessage::Books { data, action } => println!("books ({action}): {} levels", data.len()),
+        WsMessage::Books { data, action, inst_id } => println!("books ({action}) on {inst_id}: {} levels", data.len()),
         WsMessage::Trades(trades)         => println!("{} trades", trades.len()),
         WsMessage::Event { event, .. }    => println!("server event: {event}"),
         _ => {}
@@ -365,11 +365,11 @@ Public channels and the `WsMessage` variant each one produces:
 | Channel | Variant |
 | --- | --- |
 | `prediction-market-prices` | `WsMessage::Prices` |
-| `pm-books` | `WsMessage::Books` |
+| `pm-books` | `WsMessage::Books` (carries `inst_id` — the book payload itself does not repeat the instrument) |
 | `pm-trades` | `WsMessage::Trades` |
 | `pm-tickers` | `WsMessage::Tickers` |
 | `pm-event-status` | `WsMessage::EventStatus` |
-| `pm-candle*` (any timeframe) | `WsMessage::Candle` |
+| `pm-candle*` (any timeframe) | `WsMessage::Candle` (carries `inst_id`) |
 
 ### Private channels (login required)
 

@@ -771,11 +771,11 @@ pub enum WsMessage {
         msg:     Option<String>,
     },
     Prices(Vec<WsPriceTick>),
-    Books { data: Vec<WsPmBookData>, action: String }, // action = "snapshot" | "update"
+    Books { data: Vec<WsPmBookData>, action: String, inst_id: String }, // action = "snapshot" | "update"; inst_id from arg.instId (the payload does not repeat it)
     Trades(Vec<WsPmTrade>),
     Tickers(Vec<WsPmTicker>),
     EventStatus(Vec<WsEventStatus>),
-    Candle(Vec<Candle>),                   // typed wrapper over the 9-column OHLCV array
+    Candle { data: Vec<Candle>, inst_id: String }, // typed wrapper over the 9-column OHLCV array; inst_id from arg.instId
     Orders(Vec<WsOrder>),
     Positions(Vec<WsPosition>),
     UserTrades(Vec<WsUserTrade>),
@@ -815,7 +815,7 @@ struct WsPriceTick {
 Order book snapshots and incremental updates.
 
 - **Subscribe params:** `[{"instId": "<asset_id>"}]`.
-- **Message variant:** `WsMessage::Books { data, action }` where `action` is `"snapshot"` (full book on subscribe / reconnect) or `"update"` (incremental delta).
+- **Message variant:** `WsMessage::Books { data, action, inst_id }` where `action` is `"snapshot"` (full book on subscribe / reconnect) or `"update"` (incremental delta). `inst_id` is the subscribed instrument from the push envelope's `arg.instId` — the book payload itself does not repeat it, so it is the only way to attribute rows when multiple instruments are subscribed.
 
 ```rust
 struct WsPmBookData {
@@ -894,7 +894,7 @@ struct WsEventStatus {
 Candlestick stream. The channel name encodes the bar: `pm-candle1m`, `pm-candle5m`, `pm-candle1H`, `pm-candle1D`, etc.
 
 - **Subscribe params:** `[{"instId": "<asset_id>"}]`.
-- **Message variant:** `WsMessage::Candle(Vec<Candle>)` where each `Candle` is a typed wrapper over the 9-column OHLCV array. Accessors: `ts()`, `open()`, `high()`, `low()`, `close()`, `vol()`, `vol_ccy()`, `vol_ccy_quote()`, `confirmed()`.
+- **Message variant:** `WsMessage::Candle { data, inst_id }` where each `Candle` is a typed wrapper over the 9-column OHLCV array. Accessors: `ts()`, `open()`, `high()`, `low()`, `close()`, `vol()`, `vol_ccy()`, `vol_ccy_quote()`, `confirmed()`. `inst_id` is the subscribed instrument from the push envelope's `arg.instId`.
 
 **Private channels (require `login`)**
 

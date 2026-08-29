@@ -335,7 +335,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     ws.set_on_data(Arc::new(|msg: &WsMessage| match msg {
         WsMessage::Prices(ticks)          => println!("{} price ticks", ticks.len()),
-        WsMessage::Books { data, action } => println!("books ({action}): {} levels", data.len()),
+        WsMessage::Books { data, action, inst_id } => println!("books ({action}) on {inst_id}: {} levels", data.len()),
         WsMessage::Trades(trades)         => println!("{} trades", trades.len()),
         WsMessage::Event { event, .. }    => println!("server event: {event}"),
         _ => {}
@@ -364,11 +364,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 | 频道 | 变体 |
 | --- | --- |
 | `prediction-market-prices` | `WsMessage::Prices` |
-| `pm-books` | `WsMessage::Books` |
+| `pm-books` | `WsMessage::Books`（携带 `inst_id` —— 订单簿 payload 本身不重复 instrument） |
 | `pm-trades` | `WsMessage::Trades` |
 | `pm-tickers` | `WsMessage::Tickers` |
 | `pm-event-status` | `WsMessage::EventStatus` |
-| `pm-candle*` （任意周期） | `WsMessage::Candle` |
+| `pm-candle*` （任意周期） | `WsMessage::Candle`（携带 `inst_id`） |
 
 ### 私有频道（需要登录）
 

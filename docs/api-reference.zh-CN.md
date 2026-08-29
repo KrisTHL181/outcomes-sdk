@@ -768,11 +768,11 @@ pub enum WsMessage {
         msg:     Option<String>,
     },
     Prices(Vec<WsPriceTick>),
-    Books { data: Vec<WsPmBookData>, action: String }, // action = "snapshot" | "update"
+    Books { data: Vec<WsPmBookData>, action: String, inst_id: String }, // action = "snapshot" | "update";inst_id 来自 arg.instId(payload 本身不含)
     Trades(Vec<WsPmTrade>),
     Tickers(Vec<WsPmTicker>),
     EventStatus(Vec<WsEventStatus>),
-    Candle(Vec<Candle>),                   // 类型化包装,9 列 OHLCV 数组
+    Candle { data: Vec<Candle>, inst_id: String }, // 类型化包装,9 列 OHLCV 数组;inst_id 来自 arg.instId
     Orders(Vec<WsOrder>),
     Positions(Vec<WsPosition>),
     UserTrades(Vec<WsUserTrade>),
@@ -812,7 +812,7 @@ struct WsPriceTick {
 盘口快照和增量更新。
 
 - **订阅参数:** `[{"instId": "<asset_id>"}]`。
-- **消息变体:** `WsMessage::Books { data, action }`,其中 `action` 为 `"snapshot"`(订阅 / 重连时的全量快照)或 `"update"`(增量 delta)。
+- **消息变体:** `WsMessage::Books { data, action, inst_id }`,其中 `action` 为 `"snapshot"`(订阅 / 重连时的全量快照)或 `"update"`(增量 delta)。`inst_id` 是推送 envelope `arg.instId` 中的订阅 instrument —— 订单簿 payload 本身不重复它,订阅多个 instrument 时它是唯一能归属行的字段。
 
 ```rust
 struct WsPmBookData {
@@ -891,7 +891,7 @@ struct WsEventStatus {
 K 线流。频道名编码了 bar: `pm-candle1m`、`pm-candle5m`、`pm-candle1H`、`pm-candle1D` 等等。
 
 - **订阅参数:** `[{"instId": "<asset_id>"}]`。
-- **消息变体:** `WsMessage::Candle(Vec<Candle>)`,每个 `Candle` 是 9 列 OHLCV 数组的类型化包装。访问方法: `ts()`, `open()`, `high()`, `low()`, `close()`, `vol()`, `vol_ccy()`, `vol_ccy_quote()`, `confirmed()`。
+- **消息变体:** `WsMessage::Candle { data, inst_id }`,每个 `Candle` 是 9 列 OHLCV 数组的类型化包装。访问方法: `ts()`, `open()`, `high()`, `low()`, `close()`, `vol()`, `vol_ccy()`, `vol_ccy_quote()`, `confirmed()`。`inst_id` 是推送 envelope `arg.instId` 中的订阅 instrument。
 
 **私有频道(需要 `login`)**
 
