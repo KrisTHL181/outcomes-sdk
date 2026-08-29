@@ -570,10 +570,14 @@ pub enum WsMessage {
     },
     /// `prediction-market-prices` — real-time price data.
     Prices(Vec<WsPriceTick>),
-    /// `pm-books` — order book snapshot/update.
+    /// `pm-books` — order book snapshot/update. `inst_id` is the subscribed
+    /// instrument from the push envelope's `arg`; the book payload itself
+    /// does not repeat it, so this is the only way to attribute rows.
     Books {
         data: Vec<WsPmBookData>,
         action: String,
+        /// Subscribed instrument ID from `arg.instId`.
+        inst_id: String,
     },
     /// `pm-trades` — public trade events.
     Trades(Vec<WsPmTrade>),
@@ -584,7 +588,13 @@ pub enum WsMessage {
     /// `pm-candle*` — candlestick data (OHLCV arrays, same column
     /// layout as the REST `get_candles` response). See
     /// [`crate::models::price::Candle`] for accessor methods.
-    Candle(Vec<crate::models::price::Candle>),
+    /// `inst_id` is the subscribed instrument from the push envelope's `arg`
+    /// (the candle rows themselves don't repeat it).
+    Candle {
+        data: Vec<crate::models::price::Candle>,
+        /// Subscribed instrument ID from `arg.instId`.
+        inst_id: String,
+    },
     /// `pm-order` — user order status change. Private channels push a single
     /// object in `data` (not an array), so this carries one item per message.
     Orders(WsOrder),
@@ -651,6 +661,7 @@ pub fn parse_ws_message(channel: &str, payload: &str) -> Option<WsMessage> {
             Some(WsMessage::Books {
                 data: env.data,
                 action,
+                inst_id: env.arg.inst_id.unwrap_or_default(),
             })
         }
         "pm-trades" => {
@@ -691,7 +702,10 @@ pub fn parse_ws_message(channel: &str, payload: &str) -> Option<WsMessage> {
             let env: WsPushEnvelope<crate::models::price::Candle> =
                 serde_json::from_str(payload).ok()?;
             let items = env.data;
-            Some(WsMessage::Candle(items))
+            Some(WsMessage::Candle {
+                data: items,
+                inst_id: env.arg.inst_id.unwrap_or_default(),
+            })
         }
         _ => {
             let val: serde_json::Value = serde_json::from_str(payload).ok()?;
@@ -794,9 +808,10 @@ mod tests {
         let json = r#"{"arg":{"channel":"pm-books","instId":"118"},"action":"snapshot","data":[{"asks":[["0.78","100","1"]],"bids":[["0.65","200","2"]],"ts":"1776305504477","checksum":-123,"seqId":1,"prevSeqId":-1}]}"#;
         let msg = parse_ws_message("pm-books", json).unwrap();
         match msg {
-            WsMessage::Books { data, action } => {
+            WsMessage::Books { data, action, inst_id } => {
                 assert_eq!(action, "snapshot");
                 assert_eq!(data[0].asks.len(), 1);
+                assert_eq!(inst_id, "118");
             }
             _ => panic!("expected Books variant"),
         }
