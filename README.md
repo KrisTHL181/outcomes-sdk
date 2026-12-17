@@ -1,5 +1,10 @@
 ## okx-outcomes-sdk
 
+> [!CAUTION]
+> **This SDK is no longer functional.**
+> 
+> Please note that the upstream OKX Outcomes market closed its external API around October 20. The API of this SDK (a fork of the upstream, but the upstream is no longer maintained and its repository has been deleted) is no longer available. This repository is for archival purposes only.
+
 A typed Rust client for the OKX Outcomes Market Developer API, covering the full REST surface (events, markets, balance, orders, positions, trades), EIP-712 transaction signing, and a real-time WebSocket transport with auto-reconnect.
 
 ## Installation
